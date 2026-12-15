@@ -361,6 +361,13 @@
         return score;
       }
 
+      /* Safari (iPhone, iPad, Mac) : après la voix, une session micro
+         restée ouverte devient sourde sans prévenir. Sur Safari, on la
+         ferme donc pendant la lecture et on en rouvre une neuve juste après. */
+      var IS_SAFARI = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+        (/Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/.test(navigator.userAgent));
+
       function getRecognitionCtor() {
         return window.SpeechRecognition || window.webkitSpeechRecognition || null;
       }
@@ -1075,6 +1082,7 @@
         speak(text, lang).then(function (spoken) {
           processing = false;
           ignoreUntil = Date.now() + 600;
+          resumeAfterSpeech();
           if (flow === flowGen) {
             errorMsg = spoken ? "" : VOICE_FAILED_MSG;
             setPhase(intent ? "listening" : "idle");
@@ -1161,6 +1169,7 @@
           setPhase("speaking");
           return speak(job.text, job.speakOnly).then(function (spoken) {
             ignoreUntil = Date.now() + 600;
+            resumeAfterSpeech();
             if (isCurrent() && !spoken && !suppressVoiceError) setError(VOICE_FAILED_MSG);
             suppressVoiceError = false;
           });
@@ -1226,6 +1235,7 @@
             setPhase("speaking");
             return speak(translation, target).then(function (spoken) {
               ignoreUntil = Date.now() + 600;
+              resumeAfterSpeech();
               if (!spoken && isCurrent() && !suppressVoiceError) setError(VOICE_FAILED_MSG);
               suppressVoiceError = false;
             });
@@ -1256,6 +1266,8 @@
         var wait = Math.max(extraDelayMs || 0, 150 - (Date.now() - lastSessionEndAt), 0);
         pendingStart = window.setTimeout(function () {
           pendingStart = null;
+          /* Safari : jamais de micro ouvert pendant que la voix parle. */
+          if (IS_SAFARI && phase === "speaking") { if (intent && !blocked) ensureSession(300); return; }
           if (intent && !blocked && !session) startSession();
           else ensureSession();
         }, wait);
@@ -1267,10 +1279,38 @@
         render();
         var record = session;
         if (!record || record.ended) return;
+        if (IS_SAFARI) { pauseSessionForSpeech(record); return; }
         record.guardActive = true;
         record.guardFinalBefore = record.finalText;
         record.guardFinalText = record.finalText;
         record.guardInterimText = record.interimText;
+      }
+
+      /* Ferme la session avant la voix (Safari), après avoir envoyé
+         ce qui a été entendu et pas encore traduit. */
+      function pauseSessionForSpeech(record) {
+        consumeEcho(record);
+        var heard = heardText(record);
+        var remainder = heard && Date.now() >= ignoreUntil ? currentSegment(record, heard) : "";
+        record.ended = true;
+        record.intentionalClose = true;
+        if (record.errorTimer !== null) {
+          window.clearTimeout(record.errorTimer);
+          record.errorTimer = null;
+        }
+        if (session === record) {
+          session = null;
+          sessionLive = false;
+          lastSessionEndAt = Date.now();
+        }
+        try { record.rec.abort(); } catch (e) { /* déjà terminée */ }
+        if (remainder) submitSegment(record, remainder);
+        render();
+      }
+
+      /* Rouvre une session neuve dès la fin de la voix (Safari). */
+      function resumeAfterSpeech() {
+        if (IS_SAFARI) ensureSession(400);
       }
 
       function consumeEcho(record) {
