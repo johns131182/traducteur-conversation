@@ -257,6 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
+      <p class="mic-hint" style="font-size:0.8rem">Version 3 · 15 décembre</p>
     </main>
     <script>
       "use strict";
@@ -1481,7 +1482,9 @@
         var sessionSide = side;
         var rec = new Ctor();
         rec.lang = LANGUAGES[langOf(sessionSide)].locale;
-        rec.continuous = true;
+        /* Safari : une session par phrase (le mode continu n'y livre
+           souvent que la première phrase) ; elle est rouverte aussitôt. */
+        rec.continuous = !IS_SAFARI;
         rec.interimResults = true;
         rec.maxAlternatives = 1;
         var record = {
