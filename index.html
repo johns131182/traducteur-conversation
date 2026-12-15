@@ -257,10 +257,23 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 4 · 15 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 5 · 15 décembre</p>
+      <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
       "use strict";
+      /* Petit journal discret en bas de page, pour diagnostiquer le micro
+         à partir d'une simple capture d'écran. */
+      var diagLines = [];
+      var diagT0 = Date.now();
+      function dlog(msg) {
+        var t = ((Date.now() - diagT0) / 1000).toFixed(1);
+        diagLines.push(t + "s " + msg);
+        if (diagLines.length > 14) diagLines.shift();
+        var box = document.getElementById("diag");
+        if (box) box.textContent = diagLines.join("\n");
+      }
+      window.addEventListener("error", function (e) { dlog("ERREUR JS " + (e.message || e)); });
       /* Version partageable par lien du « Traducteur de conversation » :
          même interface, mêmes 12 langues, micro continu phrase après
          phrase, détection automatique de la langue parlée, traduction
@@ -1035,6 +1048,7 @@
 
       /* Lit une traduction ; vrai seulement si la voix a vraiment démarré. */
       function speak(text, lang) {
+        dlog("voix : " + lang + " « " + text.slice(0, 30) + " »");
         if (!("speechSynthesis" in window) || !text.trim()) return Promise.resolve(false);
         var synth = window.speechSynthesis;
         var gen = ++speakGen;
@@ -1056,6 +1070,7 @@
               if (gen !== speakGen) return false;
               synth.resume();
               return speakOnce(text, lang, gen, n === 0).then(function (result) {
+                dlog("voix terminée : " + result);
                 if (result === "ended") return true;
                 if (result === "cancelled") return false;
                 return n < 1 ? attempt(n + 1) : false;
@@ -1266,6 +1281,7 @@
       function safariCueThenStart() {
         if (safariCueing) return;
         safariCueing = true;
+        dlog("petit son avant le micro");
         var done = false;
         function go() {
           if (done) return;
@@ -1344,6 +1360,7 @@
       }
 
       function recycleSession(record) {
+        dlog("micro sourd : relance (niveau " + deafStreak + ")");
         if (record.ended) { ensureSession(); return; }
         record.ended = true;
         record.intentionalClose = true;
@@ -1638,9 +1655,27 @@
 
         rec.onend = function () { handleSessionEnd(record, false); };
 
+        var sid = (startSession.count = (startSession.count || 0) + 1);
+        ["onstart", "onaudiostart", "onsoundstart", "onspeechstart", "onspeechend",
+         "onaudioend", "onresult", "onnomatch", "onerror", "onend"].forEach(function (name) {
+          var orig = rec[name];
+          rec[name] = function (event) {
+            var extra = "";
+            if (name === "onerror") extra = " " + (event && event.error) + " " + ((event && event.message) || "");
+            if (name === "onresult" && event && event.results) {
+              var last = event.results[event.results.length - 1];
+              extra = " " + (last && last.isFinal ? "final" : "partiel") + " « " +
+                (last && last[0] ? last[0].transcript.slice(0, 40) : "") + " »";
+            }
+            dlog("micro#" + sid + " " + name.slice(2) + extra + " [" + phase + "]");
+            if (orig) return orig.apply(this, arguments);
+          };
+        });
         try {
+          dlog("micro#" + sid + " start(" + rec.lang + ", continu=" + rec.continuous + ")");
           rec.start();
         } catch (e) {
+          dlog("micro#" + sid + " start a échoué : " + (e && e.message));
           record.ended = true;
           if (session === record) session = null;
           lastSessionEndAt = Date.now();
@@ -1714,6 +1749,7 @@
 
       /* ---------- Actions de l'utilisateur ---------- */
       function openMic() {
+        dlog("Parler maintenant (Safari=" + IS_SAFARI + ")");
         if (!getRecognitionCtor()) {
           setError("La reconnaissance vocale n'est pas disponible sur cet appareil. Écrivez votre phrase ci-dessous, elle sera traduite et lue à voix haute.");
           return;
@@ -1756,6 +1792,7 @@
       }
 
       function stopAll() {
+        dlog("arrêt");
         flowGen += 1;
         queue.forEach(function (job) { job.cancelled = true; });
         queue = [];
