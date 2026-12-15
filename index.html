@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 3 · 15 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 4 · 15 décembre</p>
     </main>
     <script>
       "use strict";
@@ -362,9 +362,12 @@
         return score;
       }
 
-      /* Safari (iPhone, iPad, Mac) : après la voix, une session micro
-         restée ouverte devient sourde sans prévenir. Sur Safari, on la
-         ferme donc pendant la lecture et on en rouvre une neuve juste après. */
+      /* Safari (iPhone, iPad) : bogue WebKit 321436. Après une lecture à
+         voix haute, ou une session coupée par stop()/abort(), le micro
+         s'ouvre mais n'entend plus rien. Contournement connu : une session
+         par phrase (continuous = false) qui se termine d'elle-même, jamais
+         de nouvelle session pendant la voix, et un très court son de
+         synthèse vocale juste avant chaque nouvelle session. */
       var IS_SAFARI = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
         (/Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/.test(navigator.userAgent));
@@ -1083,7 +1086,6 @@
         speak(text, lang).then(function (spoken) {
           processing = false;
           ignoreUntil = Date.now() + 600;
-          resumeAfterSpeech();
           if (flow === flowGen) {
             errorMsg = spoken ? "" : VOICE_FAILED_MSG;
             setPhase(intent ? "listening" : "idle");
@@ -1170,7 +1172,6 @@
           setPhase("speaking");
           return speak(job.text, job.speakOnly).then(function (spoken) {
             ignoreUntil = Date.now() + 600;
-            resumeAfterSpeech();
             if (isCurrent() && !spoken && !suppressVoiceError) setError(VOICE_FAILED_MSG);
             suppressVoiceError = false;
           });
@@ -1236,7 +1237,6 @@
             setPhase("speaking");
             return speak(translation, target).then(function (spoken) {
               ignoreUntil = Date.now() + 600;
-              resumeAfterSpeech();
               if (!spoken && isCurrent() && !suppressVoiceError) setError(VOICE_FAILED_MSG);
               suppressVoiceError = false;
             });
@@ -1260,15 +1260,55 @@
         }
       }
 
+      /* Safari : un très court son de synthèse vocale remet le micro
+         d'aplomb ; la session démarre dès la fin de ce son. */
+      var safariCueing = false;
+      function safariCueThenStart() {
+        if (safariCueing) return;
+        safariCueing = true;
+        var done = false;
+        function go() {
+          if (done) return;
+          done = true;
+          safariCueing = false;
+          if (intent && !blocked && !session && !processing) startSession();
+          else ensureSession(300);
+        }
+        try {
+          var lang = langOf(side);
+          var cue = new SpeechSynthesisUtterance(".");
+          cue.lang = LANGUAGES[lang].locale;
+          var voice = pickVoice(lang);
+          if (voice) cue.voice = voice;
+          cue.volume = 0.15;
+          cue.rate = 1.5;
+          utterances.push(cue);
+          cue.onend = function () {
+            utterances = utterances.filter(function (u) { return u !== cue; });
+            go();
+          };
+          cue.onerror = cue.onend;
+          window.speechSynthesis.speak(cue);
+          window.setTimeout(go, 1500);
+        } catch (e) {
+          go();
+        }
+      }
+
       function ensureSession(extraDelayMs) {
         if (!intent || blocked) return;
-        if (session || pendingStart !== null) return;
+        if (session || pendingStart !== null || safariCueing) return;
         if (!getRecognitionCtor()) return;
         var wait = Math.max(extraDelayMs || 0, 150 - (Date.now() - lastSessionEndAt), 0);
         pendingStart = window.setTimeout(function () {
           pendingStart = null;
-          /* Safari : jamais de micro ouvert pendant que la voix parle. */
-          if (IS_SAFARI && phase === "speaking") { if (intent && !blocked) ensureSession(300); return; }
+          if (IS_SAFARI) {
+            /* Pas de nouvelle session pendant la traduction ni la voix. */
+            if (processing || phase === "speaking") { if (intent && !blocked) ensureSession(300); return; }
+            if (intent && !blocked && !session) safariCueThenStart();
+            else ensureSession();
+            return;
+          }
           if (intent && !blocked && !session) startSession();
           else ensureSession();
         }, wait);
@@ -1280,38 +1320,10 @@
         render();
         var record = session;
         if (!record || record.ended) return;
-        if (IS_SAFARI) { pauseSessionForSpeech(record); return; }
         record.guardActive = true;
         record.guardFinalBefore = record.finalText;
         record.guardFinalText = record.finalText;
         record.guardInterimText = record.interimText;
-      }
-
-      /* Ferme la session avant la voix (Safari), après avoir envoyé
-         ce qui a été entendu et pas encore traduit. */
-      function pauseSessionForSpeech(record) {
-        consumeEcho(record);
-        var heard = heardText(record);
-        var remainder = heard && Date.now() >= ignoreUntil ? currentSegment(record, heard) : "";
-        record.ended = true;
-        record.intentionalClose = true;
-        if (record.errorTimer !== null) {
-          window.clearTimeout(record.errorTimer);
-          record.errorTimer = null;
-        }
-        if (session === record) {
-          session = null;
-          sessionLive = false;
-          lastSessionEndAt = Date.now();
-        }
-        try { record.rec.abort(); } catch (e) { /* déjà terminée */ }
-        if (remainder) submitSegment(record, remainder);
-        render();
-      }
-
-      /* Rouvre une session neuve dès la fin de la voix (Safari). */
-      function resumeAfterSpeech() {
-        if (IS_SAFARI) ensureSession(400);
       }
 
       function consumeEcho(record) {
@@ -1646,6 +1658,13 @@
         var now = Date.now();
         if (!record.audioStarted && now - record.startedAt > 4000) {
           setNotice("Le micro ne s'est pas ouvert, je réessaie…");
+          recycleSession(record);
+          return;
+        }
+        /* Safari : session ouverte mais sourde (ni parole ni résultat
+           après 10 s) : on la remplace, avec un délai croissant. */
+        if (IS_SAFARI && !record.gotResult && record.lastSpeechAt === 0 &&
+            now - record.startedAt > 10000 && phase !== "speaking" && !processing) {
           recycleSession(record);
           return;
         }
