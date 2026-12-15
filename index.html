@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 5 · 15 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 6 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -528,7 +528,8 @@
         if (el["lang-a"].value !== langA) el["lang-a"].value = langA;
         if (el["lang-b"].value !== langB) el["lang-b"].value = langB;
 
-        var status = statusText();
+        /* Pas de texte d'explication en haut de l'écran (demande de pierre). */
+        var status = "";
         el["status"].hidden = !status;
         el["status-text"].textContent = status;
         el["status-dot"].className = "status-dot" +
