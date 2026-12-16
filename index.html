@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 21 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 22 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -497,7 +497,11 @@
         } else if (sessionLive) {
           label = { title: "Parlez maintenant", sub: "En " + LANGUAGES[langA].name.toLowerCase() + " ou en " + LANGUAGES[langB].name.toLowerCase() + " · touchez pour arrêter" };
         } else {
-          label = { title: "Je rouvre le micro…", sub: "Un instant · touchez pour arrêter" };
+          /* Safari rouvre le micro entre chaque phrase en une fraction de
+             seconde : on garde « Parlez maintenant » affiché. */
+          label = IS_SAFARI
+            ? { title: "Parlez maintenant", sub: "En " + LANGUAGES[langA].name.toLowerCase() + " ou en " + LANGUAGES[langB].name.toLowerCase() + " · touchez pour arrêter" }
+            : { title: "Je rouvre le micro…", sub: "Un instant · touchez pour arrêter" };
         }
         var key = label ? label.title + "|" + label.sub + "|" + sessionLive : "idle";
         el["mic-btn"].classList.toggle("listening-pulse", micOpen && sessionLive);
@@ -1104,6 +1108,7 @@
               synth.resume();
               return speakOnce(text, lang, gen, n === 0).then(function (result) {
                 dlog("voix terminée : " + result);
+                if (result === "ended") lastVoiceEndAt = Date.now();
                 if (result === "ended") return true;
                 if (result === "cancelled") return false;
                 return n < 1 ? attempt(n + 1) : false;
@@ -1313,8 +1318,16 @@
       /* Safari : un très court son de synthèse vocale remet le micro
          d'aplomb ; la session démarre dès la fin de ce son. */
       var safariCueing = false;
+      var lastVoiceEndAt = 0;
       function safariCueThenStart() {
         if (safariCueing) return;
+        /* La voix de la traduction vient de finir : elle sert déjà de
+           « petit son », le micro peut rouvrir tout de suite. */
+        if (Date.now() - lastVoiceEndAt < 2000) {
+          if (intent && !blocked && !session && !processing) startSession();
+          else ensureSession(150);
+          return;
+        }
         safariCueing = true;
         dlog("petit son avant le micro");
         var done = false;
@@ -1340,7 +1353,7 @@
           };
           cue.onerror = cue.onend;
           window.speechSynthesis.speak(cue);
-          window.setTimeout(go, 1500);
+          window.setTimeout(go, 700);
         } catch (e) {
           go();
         }
