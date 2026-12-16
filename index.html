@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 11 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 12 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1921,6 +1921,7 @@
       }
 
       function changeLang(s, code) {
+        dlog("langue " + s + " → " + code);
         stopAll();
         side = "a";
         listeningSide = "a";
@@ -2013,6 +2014,9 @@
       });
       el["lang-a"].addEventListener("change", function () { changeLang("a", el["lang-a"].value); });
       el["lang-b"].addEventListener("change", function () { changeLang("b", el["lang-b"].value); });
+      /* iPhone : la liste déroulante peut ne signaler le choix que par « input ». */
+      el["lang-a"].addEventListener("input", function () { if (el["lang-a"].value !== langA) changeLang("a", el["lang-a"].value); });
+      el["lang-b"].addEventListener("input", function () { if (el["lang-b"].value !== langB) changeLang("b", el["lang-b"].value); });
       el["swap-langs"].addEventListener("click", swapLangs);
       el["mic-btn"].addEventListener("click", onMainMicTap);
       el["relaunch"].addEventListener("click", relaunchMic);
