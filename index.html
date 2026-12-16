@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 7 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 8 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -911,7 +911,7 @@
         }
         liveScheduled = { text: trimmed, side: s };
         if (liveTimer !== null) return;
-        var wait = Math.max(150, 550 - (Date.now() - liveLastFireAt));
+        var wait = Math.max(120, 400 - (Date.now() - liveLastFireAt));
         liveTimer = window.setTimeout(function () {
           liveTimer = null;
           var scheduled = liveScheduled;
@@ -1048,12 +1048,15 @@
       }
 
       /* Lit une traduction ; vrai seulement si la voix a vraiment démarré. */
+      var voicesWaited = false;
       function speak(text, lang) {
         dlog("voix : " + lang + " « " + text.slice(0, 30) + " »");
         if (!("speechSynthesis" in window) || !text.trim()) return Promise.resolve(false);
         var synth = window.speechSynthesis;
         var gen = ++speakGen;
-        var voicesReady = synth.getVoices().length > 0
+        /* N'attendre la liste des voix qu'une fois : sur iPhone elle reste
+           parfois vide, et cette attente retardait chaque traduction. */
+        var voicesReady = (voicesWaited || synth.getVoices().length > 0)
           ? Promise.resolve()
           : Promise.race([
               new Promise(function (resolve) {
@@ -1061,6 +1064,7 @@
               }),
               delay(400)
             ]);
+        voicesWaited = true;
         return voicesReady.then(function () {
           function attempt(n) {
             if (gen !== speakGen) return Promise.resolve(false);
@@ -1461,7 +1465,7 @@
           interim = "";
           render();
           openSpeechGate();
-        }, 800);
+        }, 650); /* fin de phrase : 0,65 s sans nouveau mot */
       }
 
       function handleSessionEnd(record, forced) {
