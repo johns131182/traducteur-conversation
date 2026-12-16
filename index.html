@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 8 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 9 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1005,7 +1005,7 @@
           chunks.forEach(function (chunk, index) {
             var utterance = new SpeechSynthesisUtterance(chunk);
             utterance.lang = voice ? voice.lang : LANGUAGES[lang].locale;
-            utterance.rate = 1;
+            utterance.rate = 1.15; /* un peu plus rapide que la normale */
             utterance.volume = 1;
             if (voice) utterance.voice = voice;
             utterances.push(utterance);
