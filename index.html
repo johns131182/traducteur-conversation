@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 18 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 19 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -693,7 +693,7 @@
           "&q=" + encodeURIComponent(text);
         return fetchWithTimeout(url, 8000).then(function (res) {
           if (!res.ok) {
-            if (res.status === 429) googleDownUntil = Date.now() + 5 * 60 * 1000;
+            if (res.status === 429) googleDownUntil = Date.now() + 45 * 1000;
             throw new Error("google " + res.status);
           }
           return res.json();
@@ -779,6 +779,13 @@
           })
           .catch(function () {
             return translateMyMemory(text, source, target);
+          })
+          .catch(function (err) {
+            /* Dernier recours : réessayer Google même pendant sa pause. */
+            googleDownUntil = 0;
+            return translateGoogle(text, source, target)
+              .then(function (r) { return r.translation; })
+              .catch(function () { throw err; });
           });
       }
 
@@ -911,13 +918,15 @@
         }
         liveScheduled = { text: trimmed, side: s };
         if (liveTimer !== null) return;
-        var wait = Math.max(120, 400 - (Date.now() - liveLastFireAt));
+        /* Traduction en direct espacée (1,2 s) : trop d'appels faisaient
+           bloquer le service gratuit (« limite du jour »). */
+        var wait = Math.max(300, 1200 - (Date.now() - liveLastFireAt));
         liveTimer = window.setTimeout(function () {
           liveTimer = null;
           var scheduled = liveScheduled;
           liveScheduled = null;
           if (!scheduled) return;
-          if (liveInFlight >= 3) livePending = scheduled;
+          if (liveInFlight >= 1) livePending = scheduled;
           else fireLiveTranslation(scheduled.text, scheduled.side);
         }, wait);
       }
@@ -1180,7 +1189,7 @@
 
       function translationErrorMessage(err) {
         if ((err && err.quota) || (myMemoryExhausted && Date.now() < googleDownUntil)) {
-          return "Le service de traduction gratuit a atteint sa limite du jour sur cet appareil. Réessayez dans quelques minutes, ou demain.";
+          return "Le service de traduction gratuit est momentanément saturé. Réessayez dans une minute.";
         }
         return "La traduction a échoué. Vérifiez la connexion et réessayez.";
       }
@@ -2047,7 +2056,7 @@
               }
             })
             .catch(function () { /* la validation affichera l'erreur */ });
-        }, 350);
+        }, 700);
       }
 
       function onTypedSubmit(event) {
