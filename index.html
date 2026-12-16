@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 13 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 14 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1240,9 +1240,7 @@
           render();
           if (job.onSuccess) job.onSuccess();
           if (job.kind === "mic" && intent) {
-            /* Safari ne reconnaît qu'une langue à la fois : après une phrase,
-               on écoute dans l'autre langue, celle de la personne qui répond. */
-            side = IS_SAFARI ? other(sideOfLang(source)) : sideOfLang(source);
+            side = sideOfLang(source);
             listeningSide = side;
             render();
           }
@@ -1951,7 +1949,8 @@
             /* Safari : ne jamais couper la session (sinon le micro devient
                sourd) ; on ignore ce qu'elle entend encore, elle se ferme
                seule et la suivante écoute dans la nouvelle langue. */
-            record.safariDone = true;
+            if (record.rec.lang !== LANGUAGES[langOf(side)].locale) record.safariDone = true;
+            else record.side = side;
           } else {
             record.intentionalClose = true;
             session = null;
