@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 16 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 17 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1561,7 +1561,7 @@
           (function check() {
             if (record.ended) { resolve(); return; }
             var waited = Date.now() - t0;
-            if (!asked && waited > 700) {
+            if (!asked && waited > 300) {
               asked = true;
               dlog("fin de la session micro demandée avant la voix");
               try { record.rec.stop(); } catch (e) { /* déjà terminée */ }
@@ -1579,6 +1579,9 @@
         dlog("phrase envoyée : « " + record.safariText.slice(0, 30) + " »");
         var job = submitJob({ text: record.safariText, kind: "mic", side: record.side, speakImmediately: true });
         job.waitRecord = record;
+        /* Fermer le micro tout de suite, pendant que la traduction se fait :
+           la voix peut partir dès que la traduction arrive. */
+        try { record.rec.stop(); } catch (e) { /* déjà terminée */ }
         render();
       }
 
