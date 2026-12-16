@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 22 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 23 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1273,7 +1273,10 @@
           render();
           if (job.onSuccess) job.onSuccess();
           if (job.kind === "mic" && intent) {
-            side = sideOfLang(source);
+            /* Safari n'écoute qu'une langue à la fois : à deux, chacun parle
+               à son tour, donc après une phrase on écoute l'autre langue
+               (vaut pour toutes les paires de langues). */
+            side = IS_SAFARI ? other(sideOfLang(source)) : sideOfLang(source);
             listeningSide = side;
             render();
           }
