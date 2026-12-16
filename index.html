@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 19 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 20 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -709,7 +709,6 @@
       }
 
       function translateGoogle(text, source, target) {
-        if (Date.now() < googleDownUntil) return Promise.reject(new Error("google limited"));
         var chunks = splitChunks(text, 1200);
         var detected = source;
         var chain = Promise.resolve("");
@@ -771,22 +770,16 @@
         return chain;
       }
 
-      /* Traduction dans un sens précis, avec bascule entre services. */
+      /* Traduction dans un sens précis : toujours Google (gratuit), avec
+         un second essai 1,5 s plus tard s'il ne répond pas. */
       function translateExplicit(text, source, target) {
-        return translateOnDevice(text, source, target)
-          .catch(function () {
-            return translateGoogle(text, source, target).then(function (r) { return r.translation; });
-          })
-          .catch(function () {
-            return translateMyMemory(text, source, target);
-          })
-          .catch(function (err) {
-            /* Dernier recours : réessayer Google même pendant sa pause. */
-            googleDownUntil = 0;
-            return translateGoogle(text, source, target)
-              .then(function (r) { return r.translation; })
-              .catch(function () { throw err; });
-          });
+        function viaGoogle() {
+          googleDownUntil = 0;
+          return translateGoogle(text, source, target).then(function (r) { return r.translation; });
+        }
+        return viaGoogle().catch(function () {
+          return delay(1500).then(viaGoogle);
+        });
       }
 
       function requestTranslation(text, source, target) {
