@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 14 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 15 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1244,7 +1244,9 @@
             listeningSide = side;
             render();
           }
-          var wait = job.speakImmediately ? Promise.resolve() : (function () {
+          var wait = job.speakImmediately
+            ? (job.waitRecord ? waitRecordEnd(job.waitRecord) : Promise.resolve())
+            : (function () {
             if (session && !session.ended) setPhase("listening");
             return waitSpeechGate(12000);
           })();
@@ -1547,13 +1549,36 @@
         }, 650);
         render();
       }
+      /* Safari : la voix ne doit JAMAIS parler pendant qu'une session micro
+         est ouverte, sinon cette session devient sourde et ne se ferme plus
+         (vu dans le journal). La traduction s'affiche tout de suite ; la
+         voix attend la fin de la session, demandée poliment avec stop()
+         si Safari ne la ferme pas seul assez vite. */
+      function waitRecordEnd(record) {
+        return new Promise(function (resolve) {
+          var t0 = Date.now();
+          var asked = false;
+          (function check() {
+            if (record.ended) { resolve(); return; }
+            var waited = Date.now() - t0;
+            if (!asked && waited > 700) {
+              asked = true;
+              dlog("fin de la session micro demandée avant la voix");
+              try { record.rec.stop(); } catch (e) { /* déjà terminée */ }
+            }
+            if (waited > 2500) { resolve(); return; }
+            window.setTimeout(check, 50);
+          })();
+        });
+      }
       function safariSubmit(record) {
         if (record.safariDone || !record.safariText) return;
         record.safariDone = true;
         clearEndpointTimer();
         interim = "";
         dlog("phrase envoyée : « " + record.safariText.slice(0, 30) + " »");
-        submitJob({ text: record.safariText, kind: "mic", side: record.side, speakImmediately: true });
+        var job = submitJob({ text: record.safariText, kind: "mic", side: record.side, speakImmediately: true });
+        job.waitRecord = record;
         render();
       }
 
@@ -1751,9 +1776,9 @@
            restée sans AUCUN événement pendant 30 s est remplacée, avec une
            pause de 4 s avant la suivante. */
         if (IS_SAFARI) {
-          if (now - (record.lastEventAt || record.startedAt) > 30000 &&
+          if (now - (record.lastEventAt || record.startedAt) > 15000 &&
               phase !== "speaking" && !processing) {
-            dlog("micro bloqué 30 s : remplacement");
+            dlog("micro bloqué 15 s : remplacement");
             record.ended = true;
             record.intentionalClose = true;
             if (session === record) {
