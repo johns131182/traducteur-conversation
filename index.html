@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 17 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 18 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1550,10 +1550,11 @@
         render();
       }
       /* Safari : la voix ne doit JAMAIS parler pendant qu'une session micro
-         est ouverte, sinon cette session devient sourde et ne se ferme plus
-         (vu dans le journal). La traduction s'affiche tout de suite ; la
-         voix attend la fin de la session, demandée poliment avec stop()
-         si Safari ne la ferme pas seul assez vite. */
+         est ouverte, et la session ne doit jamais être coupée par stop() ou
+         abort() : dans les deux cas le micro devient sourd (vu dans les
+         journaux de pierre, versions 13 et 17). La traduction s'affiche tout
+         de suite ; la voix attend que Safari ferme la session de lui-même
+         (en général 1 à 2 s après la fin de la phrase). */
       function waitRecordEnd(record) {
         return new Promise(function (resolve) {
           var t0 = Date.now();
@@ -1561,12 +1562,11 @@
           (function check() {
             if (record.ended) { resolve(); return; }
             var waited = Date.now() - t0;
-            if (!asked && waited > 300) {
+            if (!asked && waited > 4000) {
               asked = true;
-              dlog("fin de la session micro demandée avant la voix");
-              try { record.rec.stop(); } catch (e) { /* déjà terminée */ }
+              dlog("le micro ne se ferme pas seul, la voix part quand même");
             }
-            if (waited > 2500) { resolve(); return; }
+            if (waited > 4000) { resolve(); return; }
             window.setTimeout(check, 50);
           })();
         });
@@ -1579,9 +1579,6 @@
         dlog("phrase envoyée : « " + record.safariText.slice(0, 30) + " »");
         var job = submitJob({ text: record.safariText, kind: "mic", side: record.side, speakImmediately: true });
         job.waitRecord = record;
-        /* Fermer le micro tout de suite, pendant que la traduction se fait :
-           la voix peut partir dès que la traduction arrive. */
-        try { record.rec.stop(); } catch (e) { /* déjà terminée */ }
         render();
       }
 
@@ -1981,7 +1978,6 @@
               /* Langue écoutée changée : on ferme poliment cette session,
                  la suivante s'ouvre aussitôt dans la nouvelle langue. */
               record.safariDone = true;
-              try { record.rec.stop(); } catch (e) { /* déjà terminée */ }
             } else {
               record.side = side;
             }
