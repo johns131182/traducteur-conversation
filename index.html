@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 12 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 13 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1920,28 +1920,72 @@
         openMic();
       }
 
-      function changeLang(s, code) {
-        dlog("langue " + s + " → " + code);
-        stopAll();
+      /* Changer de langue ne coupe plus le micro : s'il était ouvert, il
+         continue dans les nouvelles langues, sans rien retoucher. */
+      function applyLangChange(change) {
+        if (!intent) {
+          stopAll();
+          change();
+          side = "a";
+          listeningSide = "a";
+          render();
+          return;
+        }
+        flowGen += 1;
+        queue.forEach(function (job) { job.cancelled = true; });
+        queue = [];
+        openSpeechGate();
+        suppressVoiceError = true;
+        cancelSpeech();
+        pendingText = "";
+        pendingTranslation = "";
+        interim = "";
+        clearLive();
+        clearEndpointTimer();
+        change();
         side = "a";
         listeningSide = "a";
-        if (s === "a") {
-          if (code === langB) langB = langA;
-          langA = code;
-        } else {
-          if (code === langA) langA = langB;
-          langB = code;
+        var record = session;
+        if (record && !record.ended) {
+          if (IS_SAFARI) {
+            /* Safari : ne jamais couper la session (sinon le micro devient
+               sourd) ; on ignore ce qu'elle entend encore, elle se ferme
+               seule et la suivante écoute dans la nouvelle langue. */
+            record.safariDone = true;
+          } else {
+            record.intentionalClose = true;
+            session = null;
+            sessionLive = false;
+            lastSessionEndAt = Date.now();
+            try { record.rec.abort(); } catch (e) { /* déjà terminée */ }
+          }
         }
+        phase = "listening";
         render();
+        ensureSession(200);
+      }
+
+      function changeLang(s, code) {
+        dlog("langue " + s + " → " + code);
+        applyLangChange(function () {
+          if (s === "a") {
+            if (code === langB) langB = langA;
+            langA = code;
+          } else {
+            if (code === langA) langA = langB;
+            langB = code;
+          }
+        });
       }
 
       function swapLangs() {
-        stopAll();
-        var tmp = langA;
-        langA = langB;
-        langB = tmp;
-        typedSide = other(typedSide);
-        render();
+        dlog("inversion des langues");
+        applyLangChange(function () {
+          var tmp = langA;
+          langA = langB;
+          langB = tmp;
+          typedSide = other(typedSide);
+        });
       }
 
       /* Saisie écrite, avec traduction en direct pendant la frappe. */
