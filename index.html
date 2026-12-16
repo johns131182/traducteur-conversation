@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 20 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 21 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -708,13 +708,39 @@
         });
       }
 
+      /* Second accès gratuit à Google Traduction (celui de l'extension
+         Chrome) : autorisé depuis une page web, et souvent disponible quand
+         le premier limite l'appareil. */
+      function googleDictChunk(text, source, target) {
+        var url = "https://translate.googleapis.com/translate_a/t?client=dict-chrome-ex" +
+          "&sl=" + encodeURIComponent(source === "auto" ? "auto" : translateCode(source)) +
+          "&tl=" + encodeURIComponent(translateCode(target)) +
+          "&q=" + encodeURIComponent(text);
+        return fetchWithTimeout(url, 8000).then(function (res) {
+          if (!res.ok) throw new Error("google-dict " + res.status);
+          return res.json();
+        }).then(function (data) {
+          var first = Array.isArray(data) ? data[0] : null;
+          var out = Array.isArray(first) ? first[0] : first;
+          if (typeof out !== "string" || !out.trim()) throw new Error("google-dict empty");
+          var detected = Array.isArray(first) && typeof first[1] === "string" ? first[1] : source;
+          if (detected.toLowerCase().indexOf("zh") === 0) detected = "zh";
+          return { translation: out.trim(), detected: detected };
+        });
+      }
+      function googleAnyChunk(text, source, target) {
+        return googleDictChunk(text, source, target).catch(function () {
+          return googleTranslateChunk(text, source, target);
+        });
+      }
+
       function translateGoogle(text, source, target) {
         var chunks = splitChunks(text, 1200);
         var detected = source;
         var chain = Promise.resolve("");
         chunks.forEach(function (chunk) {
           chain = chain.then(function (acc) {
-            return googleTranslateChunk(chunk, source, target).then(function (r) {
+            return googleAnyChunk(chunk, source, target).then(function (r) {
               detected = r.detected;
               return acc ? acc + " " + r.translation : r.translation;
             });
