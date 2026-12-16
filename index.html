@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 6 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 7 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1500,7 +1500,9 @@
           if (rapidEmpty >= 6) {
             setNotice("Le micro se rouvre… si je ne vous entends toujours pas, touchez « Relancer le micro ».");
           }
-          ensureSession(Math.min(2000, 300 * rapidEmpty));
+          /* Safari : sessions vides en rafale, on laisse le micro se
+             reposer quelques secondes avant de rouvrir. */
+          ensureSession(IS_SAFARI ? Math.min(5000, 1000 * rapidEmpty) : Math.min(2000, 300 * rapidEmpty));
         } else {
           ensureSession();
         }
@@ -1661,6 +1663,7 @@
          "onaudioend", "onresult", "onnomatch", "onerror", "onend"].forEach(function (name) {
           var orig = rec[name];
           rec[name] = function (event) {
+            record.lastEventAt = Date.now();
             var extra = "";
             if (name === "onerror") extra = " " + (event && event.error) + " " + ((event && event.message) || "");
             if (name === "onresult" && event && event.results) {
@@ -1692,19 +1695,33 @@
         var record = session;
         if (!record || record.ended) { ensureSession(); return; }
         var now = Date.now();
-        if (!record.audioStarted && now - record.startedAt > 4000) {
+        /* Safari : couper une session avec abort() rend le micro sourd pour
+           de bon (bogue WebKit 321436). On ne la coupe donc jamais pour un
+           simple silence : elle se ferme d'elle-même. Seule une session
+           restée sans AUCUN événement pendant 30 s est remplacée, avec une
+           pause de 4 s avant la suivante. */
+        if (IS_SAFARI) {
+          if (now - (record.lastEventAt || record.startedAt) > 30000 &&
+              phase !== "speaking" && !processing) {
+            dlog("micro bloqué 30 s : remplacement");
+            record.ended = true;
+            record.intentionalClose = true;
+            if (session === record) {
+              session = null;
+              sessionLive = false;
+              lastSessionEndAt = now;
+              render();
+            }
+            try { record.rec.abort(); } catch (e) { /* déjà terminée */ }
+            ensureSession(4000);
+            return;
+          }
+        } else if (!record.audioStarted && now - record.startedAt > 4000) {
           setNotice("Le micro ne s'est pas ouvert, je réessaie…");
           recycleSession(record);
           return;
         }
-        /* Safari : session ouverte mais sourde (ni parole ni résultat
-           après 10 s) : on la remplace, avec un délai croissant. */
-        if (IS_SAFARI && !record.gotResult && record.lastSpeechAt === 0 &&
-            now - record.startedAt > 10000 && phase !== "speaking" && !processing) {
-          recycleSession(record);
-          return;
-        }
-        if (record.lastSpeechAt > record.lastResultAt &&
+        if (!IS_SAFARI && record.lastSpeechAt > record.lastResultAt &&
             now - record.lastSpeechAt > 4000 &&
             phase !== "speaking" && now >= ignoreUntil) {
           setNotice("Je vous entends mais les mots n'arrivent pas, je rouvre le micro… parlez dès que le bouton indique « Parlez maintenant ».");
