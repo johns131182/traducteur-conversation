@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 15 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 16 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1974,8 +1974,14 @@
             /* Safari : ne jamais couper la session (sinon le micro devient
                sourd) ; on ignore ce qu'elle entend encore, elle se ferme
                seule et la suivante écoute dans la nouvelle langue. */
-            if (record.rec.lang !== LANGUAGES[langOf(side)].locale) record.safariDone = true;
-            else record.side = side;
+            if (record.rec.lang !== LANGUAGES[langOf(side)].locale) {
+              /* Langue écoutée changée : on ferme poliment cette session,
+                 la suivante s'ouvre aussitôt dans la nouvelle langue. */
+              record.safariDone = true;
+              try { record.rec.stop(); } catch (e) { /* déjà terminée */ }
+            } else {
+              record.side = side;
+            }
           } else {
             record.intentionalClose = true;
             session = null;
