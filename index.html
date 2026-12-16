@@ -257,7 +257,7 @@
         </p>
         <p class="typed-error" id="typed-error" role="alert" hidden></p>
       </section>
-      <p class="mic-hint" style="font-size:0.8rem">Version 9 · 16 décembre</p>
+      <p class="mic-hint" style="font-size:0.8rem">Version 10 · 16 décembre</p>
       <pre id="diag" style="margin:0.5rem 0 0;font-size:0.7rem;line-height:1.35;color:var(--dim);white-space:pre-wrap;opacity:0.8"></pre>
     </main>
     <script>
@@ -1005,7 +1005,7 @@
           chunks.forEach(function (chunk, index) {
             var utterance = new SpeechSynthesisUtterance(chunk);
             utterance.lang = voice ? voice.lang : LANGUAGES[lang].locale;
-            utterance.rate = 1.15; /* un peu plus rapide que la normale */
+            utterance.rate = 1;
             utterance.volume = 1;
             if (voice) utterance.voice = voice;
             utterances.push(utterance);
@@ -1488,6 +1488,18 @@
         }
         if (record.intentionalClose || !intent || !wasCurrent) return;
 
+        if (IS_SAFARI) {
+          /* Phrase pas encore envoyée : on l'envoie maintenant. */
+          if (!record.safariDone && record.safariText) safariSubmit(record);
+          if (processing) openSpeechGate();
+          if (Date.now() - record.startedAt < 800 && !record.gotResult) {
+            rapidEmpty += 1;
+            ensureSession(Math.min(5000, 1000 * rapidEmpty));
+          } else {
+            ensureSession();
+          }
+          return;
+        }
         var echoRisk = phase === "speaking" || Date.now() < ignoreUntil;
         consumeEcho(record);
         var heard = heardText(record);
@@ -1510,6 +1522,39 @@
         } else {
           ensureSession();
         }
+      }
+
+      /* Safari : une session = une phrase. Dès que la phrase est finie
+         (résultat final, ou 0,65 s sans nouveau mot), elle part tout de
+         suite en traduction puis en voix, sans autre attente. Les
+         résultats que Safari envoie encore ensuite pour cette session
+         (souvent la même phrase réécrite avec ponctuation) sont ignorés :
+         c'étaient eux qui faisaient attendre la voix. */
+      function safariResult(record, finalText, interimText) {
+        if (record.safariDone) return;
+        var text = [finalText, interimText].filter(Boolean).join(" ").trim();
+        if (!text) { render(); return; }
+        record.safariText = text;
+        errorMsg = "";
+        interim = text;
+        listeningSide = detectSide(text, record.side) || record.side;
+        scheduleLiveTranslation(text, listeningSide);
+        clearEndpointTimer();
+        if (finalText && !interimText) safariSubmit(record);
+        else endpointTimer = window.setTimeout(function () {
+          endpointTimer = null;
+          safariSubmit(record);
+        }, 650);
+        render();
+      }
+      function safariSubmit(record) {
+        if (record.safariDone || !record.safariText) return;
+        record.safariDone = true;
+        clearEndpointTimer();
+        interim = "";
+        dlog("phrase envoyée : « " + record.safariText.slice(0, 30) + " »");
+        submitJob({ text: record.safariText, kind: "mic", side: record.side, speakImmediately: true });
+        render();
       }
 
       function startSession() {
@@ -1595,6 +1640,7 @@
             render();
             return;
           }
+          if (IS_SAFARI) { safariResult(record, finalText, interimText); return; }
           consumeEcho(record);
           if (interimText && interimText !== record.ignoreInterim) record.ignoreInterim = "";
           var heard = heardText(record);
@@ -1732,7 +1778,7 @@
           recycleSession(record);
           return;
         }
-        if (record.gotResult && phase !== "speaking" && now >= ignoreUntil) {
+        if (!IS_SAFARI && record.gotResult && phase !== "speaking" && now >= ignoreUntil) {
           consumeEcho(record);
           var silentMs = now - record.lastResultAt;
           var heard = heardText(record);
